@@ -244,6 +244,9 @@ public class PlayerActivity extends Activity implements IUnityPlayerLifecycleEve
             if (event.getAction() == KeyEvent.ACTION_UP) editor.finish(true);
             return true;
         }
+        // A controller's key repeats never reach the player: see isControllerRepeat.
+        if (isControllerRepeat(event.getAction(), event.getRepeatCount(), event.getSource(), event.getKeyCode()))
+            return true;
         padRumble.notice(event);
         noticePad(event);
         return super.dispatchKeyEvent(event);
@@ -369,6 +372,37 @@ public class PlayerActivity extends Activity implements IUnityPlayerLifecycleEve
     // that arrive at the Activity instead have to be handed over explicitly -- 
     // gamepad buttons and sticks in particular, which is the difference
     // between a controller working and appearing dead.
+
+    // A controller's key repeats never reach the player (issue #17).
+    //
+    // Android repeats a held key: 400 ms after the press, then every 50 ms, a
+    // fresh ACTION_DOWN stamped with the moment it was generated. Nothing here
+    // wants them -- the game only asks whether a button is held, and InControl
+    // makes its own repeats for menus -- and they do real harm. Unity's Input
+    // System drops any pad event older than the last one it applied, and a
+    // repeat generated just before the button is let go can reach it first
+    // and look newer. The release is then thrown away: the button reads held
+    // until the pad next reports anything, a tap turns into a charge slash,
+    // and the next press is swallowed because the button is "already down".
+    // On an AYN Thor, 15 of 42 releases timed just after a repeat stuck, and
+    // none of those timed between repeats.
+    //
+    // Dropped in dispatchKeyEvent (above) rather than in onKeyDown: that sees
+    // every key event for the window, including the ones the render surface
+    // takes on its own and the ones SecondaryDisplay forwards from the second
+    // screen. Keyboards keep theirs.
+    static boolean isControllerRepeat(int action, int repeatCount, int source, int keyCode)
+    {
+        if (action != KeyEvent.ACTION_DOWN || repeatCount == 0) return false;
+        boolean controller =
+            (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+        boolean gamepadButton =
+            (keyCode >= KeyEvent.KEYCODE_BUTTON_A && keyCode <= KeyEvent.KEYCODE_BUTTON_MODE) ||
+            (keyCode >= KeyEvent.KEYCODE_BUTTON_1 && keyCode <= KeyEvent.KEYCODE_BUTTON_16);
+        return controller || gamepadButton;
+    }
+
     @Override public boolean onKeyDown(int keyCode, KeyEvent event)
     {
         return injected(event) || super.onKeyDown(keyCode, event);

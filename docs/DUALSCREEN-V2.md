@@ -81,7 +81,7 @@ Everything below was read off the device, not assumed.
 | Density | 369 dpi (~2.31×) |
 | Main display | 1920×1080 landscape |
 | Graphics API | **Vulkan only** — `PlayerImage.kt` sets API 21 and shader slices are stripped to Vulkan |
-| Unity | **6000.0.50f1** (Unity 6) |
+| Unity | Follows the game's files (`UnityFetcher.engineVersionFor`): **6000.0.61f1** (Unity 6) for the current game; 6000.0.52f1 for releases before its 6000.0.61f1 update, which were built with 6000.0.50f1 — see `tools/depot-to-apk/README.md` |
 | Depot has | `UnityEngine.UI.dll`, `Unity.TextMeshPro.dll`, `Coffee.SoftMaskForUGUI.dll`, `Unity.Addressables.dll` |
 | CoreModule has | `AsyncGPUReadback.RequestIntoNativeArray`, `NativeArrayUnsafeUtility.ConvertExistingDataToNativeArray` (both verified present in the shipped assembly) |
 | Free layers | `TagManager.asset` leaves indices **3 and 6** unnamed and unused |
@@ -1207,8 +1207,12 @@ Handled in M1, because retrofitting it after M8 is miserable:
   is reused, not duplicated; a size change rebuilds its layout.
 * **Minimize / restore.** `PlayerActivity.onStop` hides the Android presentation
   root, releasing its visible surface rather than leaving the last frame over
-  the launcher. `onStart` restores it. Focus loss is not a hide signal: touching
-  the other screen can change focus while the game is still visible.
+  the launcher. `onStart` restores it. Focus loss is not a hide signal: focus can
+  move while the game is still visible. The presentation window can hold key
+  focus (touching it, or the AYN Thor's "lock on lower screen" key focus mode),
+  so its window callback hands gamepad keys and sticks on to the game's
+  activity. Making it `FLAG_NOT_FOCUSABLE` instead would send them to whatever
+  focusable window is behind it on that display, such as a frontend.
 * **Pause / resume.** C# suspends the camera, canvas and gestures. Bringup is
   serialized and honors the paused state, including during its asynchronous
   startup. A recreated surface gets the same settling period as first launch

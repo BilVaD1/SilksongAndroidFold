@@ -71,10 +71,13 @@ Android SDK and a JDK, but not a game depot or a running Unity player.
 | `ResolutionConfigurator` | the resolution the player chose, remembered across launches; shape matched to the window; landscape only |
 | `AspectGate` | fill screens the game letterboxes — foldables, 4:3 — when switched on |
 | `IntroSkipper` | optionally skip the studio logos and opening quote |
-| `AnimatorRebindFix` | rebind animators that load disabled, so they play |
-| `WormAnimatorFix` | the off-camera frozen sand worm in Blasted Steps |
 | `TrapProbe` | live on-device diagnosis for stuck props; off unless asked for |
 | `AndroidRumble` | vibration: the game mixes it, Android never played it |
+| `GamepadCommandAlias` | pause and inventory on PlayStation/Xbox pads, whose middle buttons the game never bound |
+| `TapLatch` | a gamepad tap or quick re-press shorter than a frame is held for one frame instead of lost |
+| `TriggerClick` | a trigger's digital click (ZL/ZR on Switch pads, Thor "Digital" triggers, a light tap) counts as a full pull |
+| `PadEventOrder` | an Android pad's events are applied in arrival order, so two buttons changing at once are never dropped as "stale" |
+| `FrameDeadlineHint` | with Direct present on, reports each frame's work to Android's performance hints so frames make the compositor's deadline |
 | `InputProbe` | live on-device diagnosis for dropped inputs; off unless asked for |
 | `ShaderWarmup` | prewarm shader variants to cut first-encounter hitches |
 | `InventoryTouchInput` | touch control for the game's own inventory |

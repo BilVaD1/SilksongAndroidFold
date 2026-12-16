@@ -46,12 +46,21 @@
 //     adb shell "echo 'on=1' > $F"           # attach/detach/active-device churn
 //     adb shell "echo 'on=1 names=1' > $F"   # + Input.GetJoystickNames() changes
 //     adb shell "echo 'on=1 edges=1' > $F"   # + every button edge, with frame gap
+//     adb shell "echo 'on=1 isevents=1' > $F" # + Input System events that change A
+//     adb shell "echo 'on=1 legacy=1' > $F"  # + legacy Input Manager joystick edges
+//     adb shell "echo 'on=1 trigevents=1' > $F" # + every pad event's R2 click / trigger
 //     adb logcat -d | grep InputProbe
 //
 // `edges=1` is the one that proves a drop: it prints the frame number and the
 // milliseconds since the previous frame for every press and release InControl
 // reports. A press the player made that never appears, next to a device detach
 // at the same timestamp, is the whole answer.
+//
+// `isevents=1` and `legacy=1` find WHERE a short tap is lost. The game reads the
+// pad through the Input System (InControl's NewUnityInputDevice), so a tap that
+// shows as a down and an up event there was lost by polling, while one with no
+// events at all never reached the Input System. `legacy=1` shows whether the
+// legacy Input Manager, which the player also runs, still saw it.
 
 #if UNITY_ANDROID && !UNITY_EDITOR
 using System;
@@ -60,6 +69,8 @@ using System.IO;
 using System.Text;
 using InControl;
 using UnityEngine;
+using IS = UnityEngine.InputSystem;
+using ISLow = UnityEngine.InputSystem.LowLevel;
 
 public class InputProbe : MonoBehaviour
 {
@@ -72,6 +83,63 @@ public class InputProbe : MonoBehaviour
         var go = new GameObject("InputProbe");
         DontDestroyOnLoad(go);
         go.AddComponent<InputProbe>();
+        IS.InputSystem.onEvent += (eventPtr, device) => OnInputSystemEvent(eventPtr, device);
+    }
+
+    static float s_lastSouth = -1f;
+
+    // Every Input System event that changes the gamepad's A button, with the
+    // frame it is processed on. Two of these on the same frame are a tap the
+    // Input System received and polling then lost.
+    // Every pad event with the right trigger's click bit and value as the
+    // game will get them (after TriggerClick), and whether the Input System is
+    // about to drop it for being older than the last one it applied.
+    static void ReportTriggerEvent(ISLow.InputEventPtr eventPtr, IS.InputDevice device)
+    {
+        var pad = device as IS.Gamepad;
+        if (pad == null) return;
+        bool isState = eventPtr.IsA<ISLow.StateEvent>();
+        if (!isState && !eventPtr.IsA<ISLow.DeltaStateEvent>()) return;
+        bool hasBit = TriggerClick.IsClickDown(eventPtr, TriggerClick.RightKey, out bool click);
+        bool hasValue = IS.InputControlExtensions.ReadValueFromEvent(pad.rightTrigger, eventPtr, out float value);
+        // Android key codes 96-109 (BUTTON_A .. BUTTON_SELECT) down in this event.
+        var keys = new StringBuilder();
+        for (int k = 96; k <= 109; k++)
+            if (TriggerClick.IsClickDown(eventPtr, k, out bool down) && down) keys.Append(keys.Length > 0 ? "," : "").Append(k);
+        Debug.Log(Tag + "ev " + (isState ? "state" : "delta") + " t=" + (eventPtr.time * 1000).ToString("F3")
+                  + " keys=" + keys
+                  + " r2=" + (hasBit ? (click ? "1" : "0") : "-") + " rt=" + (hasValue ? value.ToString("F2") : "-")
+                  + (eventPtr.time < device.lastUpdateTime ? " STALE" : "")
+                  + " now=" + pad.rightTrigger.ReadValue().ToString("F2") + "  frame=" + Time.frameCount);
+    }
+
+    static void OnInputSystemEvent(ISLow.InputEventPtr eventPtr, IS.InputDevice device)
+    {
+        if (On && Flag("trigevents", false)) ReportTriggerEvent(eventPtr, device);
+        if (!On || !Flag("isevents", false)) return;
+        var pad = device as IS.Gamepad;
+        if (pad == null) return;
+        if (!eventPtr.IsA<ISLow.StateEvent>() && !eventPtr.IsA<ISLow.DeltaStateEvent>()) return;
+        if (!IS.InputControlExtensions.ReadValueFromEvent(pad.buttonSouth, eventPtr, out float south)) return;
+        if (south == s_lastSouth) return;
+        s_lastSouth = south;
+        Debug.Log(Tag + "IS event south=" + south + " format=" + eventPtr.type
+                  + " update=" + ISLow.InputState.updateCount + "  frame=" + Time.frameCount);
+    }
+
+    // The legacy Input Manager's per-frame edges for every joystick button.
+    // Unlike a held-state read, GetKeyDown/GetKeyUp report a change that
+    // happened at any point since the last frame.
+    static void ReportLegacy()
+    {
+        for (int i = 0; i < 20; i++)
+        {
+            KeyCode k = KeyCode.JoystickButton0 + i;
+            bool down = Input.GetKeyDown(k), up = Input.GetKeyUp(k);
+            if (!down && !up) continue;
+            Debug.Log(Tag + "legacy " + (down ? "DOWN" : "") + (down && up ? "+" : "") + (up ? "UP" : "")
+                      + " joystick button " + i + " held=" + Input.GetKey(k) + "  frame=" + Time.frameCount);
+        }
     }
 
     bool _subscribed;
@@ -160,6 +228,8 @@ public class InputProbe : MonoBehaviour
             _nextNameCheck = now + 0.25f;
             CheckJoystickNames();
         }
+
+        if (Flag("legacy", false)) ReportLegacy();
 
         // The ACTIVE device by name, sampled rather than only evented, because a
         // device can go null without OnActiveDeviceChanged firing in the order
